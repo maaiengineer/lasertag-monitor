@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LaserTag Monitor</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131b24; --panel2:#1a242f; --line:#26323f;
+    --fg:#dbe4ee; --dim:#8b9bad; --green:#4ade80; --amber:#fbbf24;
+    --red:#f87171; --blue:#60a5fa;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Thai",sans-serif;
+    font-size:16px;line-height:1.5;overscroll-behavior-y:none}
+  body{padding:0 12px calc(16px + env(safe-area-inset-bottom));
+    padding-top:calc(12px + env(safe-area-inset-top))}
+
+  h1{font-size:15px;margin:0 0 10px;font-weight:600}
+  h1 span{color:var(--green)}
+
+  .status{display:flex;align-items:center;gap:8px;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex-shrink:0}
+  .dot.on{background:var(--green)}
+  .dot.busy{background:var(--amber)}
+  .dot.err{background:var(--red)}
+  .stext{font-size:13.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  .btns{display:flex;gap:8px;margin-bottom:10px}
+  button{flex:1;padding:14px 10px;border-radius:10px;border:0;font-family:inherit;
+    font-size:15px;font-weight:600;cursor:pointer}
+  .primary{background:var(--green);color:#06250f}
+  .primary:disabled{background:var(--panel2);color:var(--dim)}
+  .ghost{background:var(--panel);color:var(--dim);border:1px solid var(--line);
+    font-weight:400;font-size:14px}
+
+  .cards{display:flex;gap:8px;margin-bottom:10px}
+  .card{flex:1;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:10px 12px;text-align:center}
+  .card .lbl{font-size:11.5px;color:var(--dim);margin-bottom:2px}
+  .card .val{font-size:26px;font-weight:600;font-family:var(--mono);line-height:1.2}
+  .card .val.hit{color:var(--green)}
+
+  .logwrap{background:#05080c;border:1px solid var(--line);border-radius:10px;
+    overflow:hidden}
+  .loghead{display:flex;justify-content:space-between;align-items:center;
+    padding:7px 11px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+  #log{font-family:var(--mono);font-size:12.5px;line-height:1.6;padding:9px 11px;
+    height:50vh;min-height:220px;overflow-y:auto;white-space:pre-wrap;
+    word-break:break-word;-webkit-overflow-scrolling:touch}
+  #log .t{color:var(--dim)}
+  #log .v{color:var(--green);font-weight:600}
+  #log .h{color:var(--blue)}
+  #log .d{color:var(--amber)}
+  #log .sys{color:var(--dim)}
+  #log .e{color:var(--red)}
+
+  .note{font-size:12.5px;color:var(--dim);margin-top:12px;line-height:1.6}
+  .note b{color:var(--fg);font-weight:600}
+  .note code{background:var(--panel2);color:var(--green);font-family:var(--mono);
+    font-size:12px;padding:1px 5px;border-radius:4px}
+  .warn{background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);
+    border-radius:10px;padding:11px 12px;font-size:13px;color:var(--amber);
+    margin-bottom:10px;display:none}
+  .warn.on{display:block}
+</style>
+</head>
+<body>
+
+<h1>LaserTag <span>Monitor</span></h1>
+
+<div class="warn" id="warn"></div>
+
+<div class="status">
+  <span class="dot" id="dot"></span>
+  <span class="stext" id="stext">ยังไม่ได้เชื่อมต่อ</span>
+</div>
+
+<div class="btns">
+  <button class="primary" id="btnConn">เชื่อมต่อ</button>
+  <button class="ghost" id="btnClear">ล้างจอ</button>
+</div>
+
+<div class="btns">
+  <button class="ghost" id="btnAll">ค้นหาทุกอุปกรณ์ (ถ้าหาไม่เจอ)</button>
+</div>
+
+<div class="cards">
+  <div class="card"><div class="lbl">ค่าล่าสุด</div><div class="val" id="cLast">—</div></div>
+  <div class="card"><div class="lbl">จำนวนครั้ง</div><div class="val hit" id="cCount">0</div></div>
+</div>
+
+<div class="logwrap">
+  <div class="loghead"><span>บันทึกสัญญาณ</span><span id="lhName">—</span></div>
+  <div id="log"></div>
+</div>
+
+<p class="note">
+  <b>เปิดหน้านี้ด้วย Bluefy เท่านั้น</b> — Safari ของ iPhone ไม่รองรับ Web Bluetooth
+  โหลด Bluefy ฟรีจาก App Store แล้ววางลิงก์นี้ในช่องที่อยู่ของ Bluefy<br><br>
+  ค้นหาอุปกรณ์จาก service <code>5f1b7a10…</code> เจอทั้ง LaserTag-L และ LaserTag-R
+  ถ้ามีสองตัวให้ต่อทีละตัว
+</p>
+
+<script>
+const SVC = "5f1b7a10-9c2d-4e8f-b3a6-1d4c8e9f2a70";
+const CHR = "5f1b7a11-9c2d-4e8f-b3a6-1d4c8e9f2a70";
+const MAXLOG = 300;
+
+const dot    = document.getElementById('dot');
+const stext  = document.getElementById('stext');
+const logEl  = document.getElementById('log');
+const btnC   = document.getElementById('btnConn');
+const btnClr = document.getElementById('btnClear');
+const cLast  = document.getElementById('cLast');
+const cCount = document.getElementById('cCount');
+const lhName = document.getElementById('lhName');
+const warn   = document.getElementById('warn');
+
+let device = null, chrRef = null, count = 0, tPrev = 0, allMode = false;
+
+function setStatus(cls, text){
+  dot.className = 'dot' + (cls ? ' ' + cls : '');
+  stext.textContent = text;
+}
+
+function pad(n, w){ return String(n).padStart(w, '0'); }
+
+function stamp(){
+  const d = new Date();
+  return pad(d.getHours(),2)+':'+pad(d.getMinutes(),2)+':'+pad(d.getSeconds(),2)
+         +'.'+pad(d.getMilliseconds(),3);
+}
+
+function line(html){
+  const atEnd = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  logEl.appendChild(div);
+  while (logEl.childNodes.length > MAXLOG) logEl.removeChild(logEl.firstChild);
+  if (atEnd) logEl.scrollTop = logEl.scrollHeight;
+}
+
+function sys(msg, cls){
+  line('<span class="'+(cls||'sys')+'">'+stamp()+'  '+msg+'</span>');
+}
+
+function toHex(bytes){
+  return Array.from(bytes).map(b => pad(b.toString(16).toUpperCase(),2)).join('-');
+}
+
+function decode(bytes){
+  const printable = bytes.length >= 2 &&
+        Array.from(bytes).every(b => b >= 0x20 && b <= 0x7e);
+  if (printable) {
+    return { text: new TextDecoder().decode(bytes), kind: 'text' };
+  }
+  if (bytes.length === 2) {
+    return { text: String(bytes[0] | (bytes[1] << 8)), kind: 'num' };
+  }
+  if (bytes.length === 1) {
+    return { text: String(bytes[0]), kind: 'num' };
+  }
+  return { text: toHex(bytes), kind: 'raw' };
+}
+
+function onValue(e){
+  const dv = e.target.value;
+  const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+  const dec = decode(bytes);
+
+  count++;
+  cCount.textContent = count;
+  cLast.textContent = dec.text.length > 7 ? dec.text.slice(0,7) : dec.text;
+
+  const now = performance.now();
+  let gap = '';
+  if (tPrev) {
+    const ms = Math.round(now - tPrev);
+    gap = '  <span class="d">+' + (ms >= 1000 ? (ms/1000).toFixed(1)+'s' : ms+'ms') + '</span>';
+  }
+  tPrev = now;
+
+  line('<span class="t">'+stamp()+'</span>  <span class="v">'+dec.text+'</span>'
+       + '  <span class="h">('+toHex(bytes)+')</span>' + gap);
+}
+
+function onDisconnect(){
+  setStatus('err', 'หลุดการเชื่อมต่อ');
+  sys('หลุดการเชื่อมต่อ — กดเชื่อมต่อใหม่ได้', 'e');
+  btnC.disabled = false;
+  btnC.textContent = 'เชื่อมต่อใหม่';
+  chrRef = null;
+}
+
+function withTimeout(p, ms, what){
+  let tid;
+  const guard = new Promise(function(_, rej){
+    tid = setTimeout(function(){
+      rej(new Error('หมดเวลา 15 วินาทีที่ขั้นตอน: ' + what));
+    }, ms);
+  });
+  return Promise.race([p, guard]).finally(function(){ clearTimeout(tid); });
+}
+
+async function connect(){
+  if (!navigator.bluetooth) {
+    warn.textContent = 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — บน iPhone ต้องเปิดหน้านี้ด้วยแอป Bluefy';
+    warn.classList.add('on');
+    setStatus('err', 'เบราว์เซอร์ไม่รองรับ');
+    return;
+  }
+  try {
+    btnC.disabled = true;
+    setStatus('busy', 'กำลังค้นหาอุปกรณ์…');
+    sys('เริ่มค้นหา…');
+
+    // ค้นหาได้ทั้งจากชื่อและจาก service UUID
+    // เพราะแพ็กเก็ตประกาศตัวมีแค่ 31 ไบต์ บางทีใส่ UUID ไม่ลง
+    device = await navigator.bluetooth.requestDevice(
+      allMode
+        ? { acceptAllDevices: true, optionalServices: [SVC] }
+        : { filters: [ { namePrefix: 'LaserTag' }, { services: [SVC] } ],
+            optionalServices: [SVC] }
+    );
+
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    const nm0 = device.name || 'อุปกรณ์';
+    sys('[1/4] เลือก ' + nm0 + ' แล้ว กำลังเชื่อม GATT…');
+    setStatus('busy', '[1/4] เชื่อม GATT…');
+
+    const server = await withTimeout(device.gatt.connect(), 15000, 'เชื่อม GATT');
+    sys('[2/4] เชื่อม GATT สำเร็จ กำลังหา service…');
+    setStatus('busy', '[2/4] หา service…');
+
+    const service = await withTimeout(server.getPrimaryService(SVC), 15000, 'หา service');
+    sys('[3/4] เจอ service แล้ว กำลังหา characteristic…');
+    setStatus('busy', '[3/4] หา characteristic…');
+
+    chrRef = await withTimeout(service.getCharacteristic(CHR), 15000, 'หา characteristic');
+    sys('[4/4] เจอ characteristic แล้ว กำลังเปิด notification…');
+    setStatus('busy', '[4/4] เปิด notification…');
+
+    await withTimeout(chrRef.startNotifications(), 15000, 'เปิด notification');
+    chrRef.addEventListener('characteristicvaluechanged', onValue);
+
+    const nm = device.name || 'อุปกรณ์';
+    lhName.textContent = nm;
+    setStatus('on', 'เชื่อมต่อแล้ว — ' + nm);
+    sys('เชื่อมต่อ ' + nm + ' สำเร็จ และเปิดรับ notification แล้ว');
+    btnC.textContent = 'เชื่อมต่อแล้ว';
+    warn.classList.remove('on');
+
+  } catch (err) {
+    btnC.disabled = false;
+    btnC.textContent = 'เชื่อมต่อ';
+    const m = String(err && err.message ? err.message : err);
+    if (/cancel/i.test(m)) {
+      setStatus('', 'ยกเลิกการค้นหา');
+      sys('ยกเลิกการค้นหา');
+    } else {
+      setStatus('err', 'เชื่อมต่อไม่สำเร็จ');
+      sys('ผิดพลาด: ' + m, 'e');
+    }
+  }
+}
+
+btnC.addEventListener('click', function(){ allMode = false; connect(); });
+document.getElementById('btnAll').addEventListener('click', function(){
+  allMode = true;
+  sys('ค้นหาแบบไม่กรอง — จะเห็นอุปกรณ์ BLE ทุกตัวที่อยู่ใกล้');
+  connect();
+});
+btnClr.addEventListener('click', function(){
+  logEl.innerHTML = '';
+  count = 0; tPrev = 0;
+  cCount.textContent = '0';
+  cLast.textContent = '—';
+  sys('ล้างจอแล้ว');
+});
+
+if (!navigator.bluetooth) {
+  warn.textContent = 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth — บน iPhone ให้เปิดหน้านี้ด้วยแอป Bluefy';
+  warn.classList.add('on');
+}
+sys('พร้อมแล้ว — กดปุ่มเชื่อมต่อ');
+</script>
+</body>
+</html>
